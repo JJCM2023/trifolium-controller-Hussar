@@ -21,6 +21,8 @@
 #error "Your configuration file version does not match code version. Update your configuration file with the missing settings!"
 #endif
 
+static_assert(EMAFilter > 0, "EMAFilter should be greater than zero");
+
 #define SCREEN_WIDTH 128 // OLED display width, in pixels
 #define SCREEN_HEIGHT 64 // OLED display height, in pixels
 #define SCREEN_ADDRESS 0x3C ///< See datasheet for Address; 0x3C 
@@ -88,6 +90,9 @@ int32_t pusherCurrent_ma = 0;
 int32_t pusherCurrentSmoothed_ma = 0;
 const int32_t maxThrottle = 1999;
 uint32_t motorRPM[4] = {0, 0, 0, 0};
+uint32_t motorRPMRaw[4] = {0, 0, 0, 0};
+uint32_t motorRPMFilter[4] = {0, 0, 0, 0};
+constexpr static uint32_t half = uint32_t{1} << (EMAFilter - 1);
 uint32_t fullThrottleRpmThreshold[4] = {0, 0, 0, 0};
 Driver *pusher;
 uint16_t solenoidExtendTime_ms = 0;
@@ -183,8 +188,8 @@ void setup()
 	powerOnResetMagicNumber = 0xdeadbeefdeadbeef;
 	rebootReason = BootReason::WATCHDOG;
     Serial.begin(115200);
-    pinMode(25,OUTPUT);
-    digitalWrite(25,1);
+    Serial.ignoreFlowControl(true);
+    
     // need to do some checking for valid motor/esc driver pins here
     for (int i = 0; i < 4; i++)
     {
@@ -393,7 +398,6 @@ void setup()
         delay(100);
         rp2040.reboot();
     }
-    digitalWrite(25,0);
     switch (board.pusherDriverType)
     {
     case DRV_DRIVER:
@@ -447,47 +451,19 @@ void setup()
             firingRPM[i] = max(revRPM[i] - firingRPMTolerance, minFiringRPM);
             fullThrottleRpmThreshold[i] = revRPM[i] - fullThrottleRpmTolerance;
             if (i == 0)
-                {
-                if(board.pusherDriverType == ESC_DRIVER && board.drvEN == board.esc1 ){
-                    while(1){
-                        println("Motor conflict with solenoid drive pin");
-                        println("Either change pusher type, or disable motor");
-                        delay(1000);
-                    }
-                }
+            {
                 esc[i] = new BidirDShotX1(board.esc1, dshotMode);
             }
             else if (i == 1)
             {
-                if(board.pusherDriverType == ESC_DRIVER && board.drvEN == board.esc2 ){
-                    while(1){
-                        println("Motor conflict with solenoid drive pin");
-                        println("Either change pusher type, or disable motor");
-                        delay(1000);
-                    }
-                }
                 esc[i] = new BidirDShotX1(board.esc2, dshotMode);
             }
             else if (i == 2)
             {
-                if(board.pusherDriverType == ESC_DRIVER && board.drvEN == board.esc3 ){
-                    while(1){
-                        println("Motor conflict with solenoid drive pin");
-                        println("Either change pusher type, or disable motor");
-                        delay(1000);
-                    }
-                }
                 esc[i] = new BidirDShotX1(board.esc3, dshotMode);
             }
             else if (i == 3)
             {
-                if(board.pusherDriverType == ESC_DRIVER && board.drvEN == board.esc4 ){
-                    while(1){
-                        println("Motor conflict with solenoid drive pin");
-                        println("Either change pusher type, or disable motor");
-                        delay(1000);
-                    }
-                }
                 esc[i] = new BidirDShotX1(board.esc4, dshotMode);
             }
         }
@@ -495,7 +471,7 @@ void setup()
     dwellTime_ms = dwellTimeSet_ms[fpsMode];
     idleTime_ms = idleTimeSet_ms[fpsMode];
     // make sure to send neutral throttle to arm esc's
-    for (int j = 0; j < 3000; j++) {
+    for (int j = 0; j < 15000; j++) {
         //if pusher is esc driver, do the startup loop for the esc driver too
         if (board.pusherDriverType == ESC_DRIVER){
             pusher->update();
@@ -632,12 +608,6 @@ void mainFiringLogic()
             batteryVoltage_mv /= voltageAveragingWindow; // apply exponential moving average to smooth out noise. Time constant ≈ 1.44 ms
         }
     }
-   
-    if (board.pusherDriverType == ESC_DRIVER)
-    {
-        pusher->update();
-    }
-
 }
 
 bool fwControlLoop()
@@ -788,6 +758,17 @@ bool fwControlLoop()
                     esc[i]->getTelemetryErpm(&motorRPM[i]);
                     motorRPM[i] /= (MOTOR_POLES / 2); // convert eRPM to RPM
                     
+                    // reject impossible rpm readings
+                    if (motorRPMRaw[i] * 1000 > motorKv * batteryVoltage_mv) {
+                        //assign to last valid filtered rpm reading
+                        motorRPMRaw[i] = motorRPM[i];
+                    }
+                    // do some filtering
+                    motorRPMFilter[i] += motorRPMRaw[i];
+                    motorRPM[i] = (motorRPMFilter[i] + half) >> EMAFilter; // 1st-order exponential moving average
+                    motorRPMFilter[i] -= motorRPM[i];
+
+
                     PIDError[i] = targetRPM[i] - motorRPM[i];
                     
                     PIDIntegral[i] += PIDError[i] * loopTime_us / 1000000.0;
@@ -816,6 +797,13 @@ bool fwControlLoop()
                         esc[i]->getTelemetryErpm(&motorRPM[i]);
                         motorRPM[i] /= (MOTOR_POLES / 2); // convert eRPM to RPM
                         
+                        // reject impossible rpm readings
+                        if (motorRPM[i] * 1000 > motorKv * batteryVoltage_mv) {
+                            //assign to last valid filtered rpm reading
+                            motorRPM[i] = motorRPMFilter[i];
+                        }
+                        motorRPMFilter[i] = motorRPM[i];
+
                         PIDError[i] = targetRPM[i] - motorRPM[i];
                         PIDOutput[i] += KI * PIDError[i]; // reset PID output
 
@@ -910,8 +898,8 @@ bool fwControlLoop()
         }
 
 #endif
-
-    
+    //update pusher driver
+    pusher->update();
 
     loopTime_us = micros() - loopStartTimer_us; // 'us' is microseconds
     if (loopTime_us > targetLoopTime_us)
@@ -992,13 +980,19 @@ void resetFWControl()
 
 void setup1(){
     if(hasDisplay){
-        if (!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS)) {
-            for(;;); // Don't proceed, loop forever
+        while (!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_ADDRESS)) {
+            delay(100);
         }
         // Clear the buffer
         display.clearDisplay();
         display.setTextSize(1);
         display.setTextColor(SSD1306_WHITE);
+        bool rotateDisplay = true;
+        if (rotateDisplay){
+            display.setRotation(2);
+        } else {
+            display.setRotation(0);
+        }
     }
 }
 
@@ -1019,7 +1013,6 @@ void loop1(){
 
         if (doBootup){
             display.clearDisplay();
-            display.setRotation(2);
             display.drawBitmap(0, 0, splash, SCREEN_WIDTH, SCREEN_HEIGHT, 1);
             display.display();
             doBootup = false;

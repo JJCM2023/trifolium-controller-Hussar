@@ -93,7 +93,6 @@ uint16_t Check_4Way(uint8_t buf[]) {
 	buf[5] = 0;
 
 	if (cmd == cmd_DeviceInitFlash) {
-		
 		O_Param_Len = 0x04;
 		if (param < escCount) { // ESC Count
 			changePin(passthroughPins[param]);
@@ -102,12 +101,9 @@ uint16_t Check_4Way(uint8_t buf[]) {
 			uint8_t RX_Size = 0;
 			uint8_t RX_Buf[250] = {0};
 			// DeviceInitFlash hat die CRC bereits im Array enthalten, daher darf keine CRC gesendet werden
-			
 			SendESC(BootInit, Init_Size, false); // send without CRC
-			gpio_put(25,1);
 			// read Answer Format = BootMsg("471c") SIGNATURE_001, SIGNATURE_002, BootVersion, BootPages (,ACK = brSUCCESS = 0x30)
 			RX_Size = GetESC(RX_Buf, 200);
-			
 			if (RX_Buf[RX_Size - 1] == brSUCCESS) {
 				buf[5] = RX_Buf[5]; // Device Signature2?
 				buf[6] = RX_Buf[4]; // Device Signature1?

@@ -32,7 +32,7 @@ void beginPassthrough(uint8_t *pins, uint8_t pinCount, PIO pio, int8_t sm) {
 	if (passthroughSetup) {
 		return;
 	}
-	//Serial.begin(115200);
+	Serial.begin(115200);
 	Serial.ignoreFlowControl(true);
 	escPassthroughPio = pio;
 	offsetPioReceive = pio_add_program(escPassthroughPio, &onewire_receive_program);
@@ -138,8 +138,7 @@ void endPassthrough() {
 
 uint8_t processPassthrough(void) {
 	if (Serial.available()) {
-		//gpio_put(25,1);
-        delay(5);
+		delay(5);
 		serial_command = true;
 		while (Serial.available()) {
 			serial_rx[serial_rx_counter] = Serial.read();
@@ -162,16 +161,12 @@ uint8_t processPassthrough(void) {
 				break;
 			}
 		}
-        //gpio_put(25,0);
 	}
 	if (serial_command) {
-        
 		if ((serial_rx[0] == 0x2F) && (serial_rx_counter == serial_buffer_len)) {
-			
-            // 4 Way Command
+			// 4 Way Command
 			// 4 Way proceed
 			serial_tx_counter = Check_4Way(serial_rx);
-            //gpio_put(25,1);
 			for (uint16_t b = 0; b < serial_tx_counter; b++) {
 				Serial.write(serial_rx[b]);
 			}
@@ -191,7 +186,6 @@ uint8_t processPassthrough(void) {
 			serial_rx_counter = 0;
 			serial_tx_counter = 0;
 		}
-        gpio_put(25,0);
 	}
 	if (Serial)
 		wasConnected = true;

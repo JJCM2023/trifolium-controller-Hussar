@@ -2,7 +2,7 @@
 
 //config to check config and code versions match
 #define CONFIG_VERSION_MAJOR 1
-#define CONFIG_VERSION_MINOR 0
+#define CONFIG_VERSION_MINOR 1
 #define CONFIG_VERSION_PATCH 0
 
 
@@ -106,17 +106,18 @@ uint32_t pusherCurrentSmoothingFactor = 90;
 //uint16_t servoFreq_hz = 200;
 
 // PID Settings
-float KP = 1.1;
+const uint8_t EMAFilter = 2; // exponential moving average filter constant for flywheel RPM readings, higher values mean more smoothing but more lag.
+float KP = 1.2;
 // float KI = 0.1;
 float KD = 0;
 
 // TBH Settings
 // for TBH PIDIntegral is used for TBH variable, and Gain is KI
 
-float KI = 0.5;
+float KI = 0.03;
 
 // Debug settings
-bool printTelemetry = false; // output printing
+bool printTelemetry = true; // output printing
 #define USE_RPM_LOGGING //RPM Logging
 #ifdef USE_RPM_LOGGING
 const uint32_t rpmLogLength = 2000;
